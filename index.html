@@ -59,6 +59,7 @@
         .bg-csv { background-color: #4666ff; color: white; }
         .bg-pdf { background-color: #dc3545; color: white; }
         .bg-word { background-color: #000000; color: white; }
+        .bg-excel { background-color: #198754; color: white; }
         .bg-email { background-color: #ffffff; color: #dc3545; border: 1px solid #dc3545; }
         .bg-guide { background-color: #cfb137; color: #000; }
         .bg-clear { background-color: #ffffff; color: #666; border: 1px solid #ddd; }
@@ -253,6 +254,11 @@
                     </button>
                 </div>
                 <div class="col-6 col-md-2">
+                    <button class="btn-tile bg-excel" onclick="generateHashExcel()">
+                        <i class="bi bi-file-earmark-spreadsheet-fill"></i> Hash Excel
+                    </button>
+                </div>
+                <div class="col-6 col-md-2">
                     <button class="btn-tile bg-email" onclick="generateEmailReport()">
                         <i class="bi bi-envelope-paper"></i> Email PDF
                     </button>
@@ -287,9 +293,10 @@
                             <tr class="table-header">
                                 <th width="5%" class="ps-4"><input type="checkbox" id="selectAll" onclick="toggleAll(this)"></th>
                                 <th width="5%">#</th>
-                                <th width="30%">Filename</th>
+                                <th width="25%">Filename</th>
                                 <th width="20%">MD5 Hash</th>
-                                <th width="40%">SHA-256 (Section 63 BSA Compliant)</th>
+                                <th width="25%">SHA-256 (Section 63 BSA Compliant)</th>
+                                <th width="25%">SHA-3-256 (Keccak)</th>
                             </tr>
                         </thead>
                         <tbody id="hashTableBody" style="background: white;"></tbody>
@@ -497,6 +504,7 @@
                         </td>
                         <td class="hash-font md5">Calculating...</td>
                         <td class="hash-font sha256">Calculating...</td>
+                        <td class="hash-font sha3">Calculating...</td>
                     </tr>
                 `);
                 fileQueue.push({ file, rowId });
@@ -517,8 +525,13 @@
                 const wordArray = CryptoJS.lib.WordArray.create(e.target.result);
                 setTimeout(() => {
                     if (row) {
-                        row.querySelector('.md5').innerText = CryptoJS.MD5(wordArray).toString();
-                        row.querySelector('.sha256').innerText = CryptoJS.SHA256(wordArray).toString();
+                        const md5 = CryptoJS.MD5(wordArray).toString();
+                        const sha256 = CryptoJS.SHA256(wordArray).toString();
+                        const sha3 = CryptoJS.SHA3(wordArray, { outputLength: 256 }).toString();
+                        row.querySelector('.md5').innerText = md5;
+                        row.querySelector('.sha256').innerText = sha256;
+                        row.querySelector('.sha3').innerText = sha3;
+                        console.log(`[Hash Report] SHA-3-256 calculated for ${file.name}: ${sha3}`);
                     }
                     processQueue();
                 }, 50);
@@ -613,6 +626,7 @@
                 const text = await readFile(files[i]);
                 const emailData = parseEml(text);
                 const sha256 = await calculateSHA256(files[i]);
+                const sha3 = await calculateSHA3(files[i]);
 
                 // HEADER WITH WRAPPED FILENAME
                 doc.setFillColor(0, 51, 102);
@@ -646,7 +660,8 @@
                         ['Message-ID', emailData.messageId],
                         ['Originating IP', emailData.serverIP],
                         ['DKIM Status', emailData.dkim],
-                        ['SHA-256 Hash', sha256]
+                        ['SHA-256 Hash', sha256],
+                        ['SHA-3-256 Hash', sha3]
                     ],
                     theme: 'grid',
                     headStyles: { 
@@ -715,7 +730,8 @@
                     rows.push([
                         cells[1].innerText,
                         cells[2].innerText,
-                        cells[4].innerText
+                        cells[4].innerText,
+                        cells[5].innerText
                     ]);
                 }
             });
@@ -727,7 +743,7 @@
 
             doc.autoTable({
                 startY: 70,
-                head: [['#', 'Filename', 'SHA-256']],
+                head: [['#', 'Filename', 'SHA-256', 'SHA-3-256']],
                 body: rows,
                 theme: 'grid',
                 headStyles: { 
@@ -741,8 +757,9 @@
                 },
                 columnStyles: {
                     0: { cellWidth: 40 },
-                    1: { cellWidth: 300 },
-                    2: { cellWidth: 450, font: 'courier' }
+                    1: { cellWidth: 240 },
+                    2: { cellWidth: 260, font: 'courier' },
+                    3: { cellWidth: 260, font: 'courier' }
                 }
             });
 
@@ -777,8 +794,15 @@
                         shading: { fill: "003366" }
                     }),
                     new TableCell({
-                        children: [new Paragraph({ 
+                        children: [new Paragraph({
                             children: [new TextRun({ text: "SHA-256", bold: true, color: "FFFFFF" })],
+                            alignment: AlignmentType.CENTER
+                        })],
+                        shading: { fill: "003366" }
+                    }),
+                    new TableCell({
+                        children: [new Paragraph({
+                            children: [new TextRun({ text: "SHA-3-256", bold: true, color: "FFFFFF" })],
                             alignment: AlignmentType.CENTER
                         })],
                         shading: { fill: "003366" }
@@ -793,8 +817,11 @@
                         children: [
                             new TableCell({ children: [new Paragraph(cells[1].innerText)] }),
                             new TableCell({ children: [new Paragraph(cells[2].innerText)] }),
-                            new TableCell({ children: [new Paragraph({ 
+                            new TableCell({ children: [new Paragraph({
                                 children: [new TextRun({ text: cells[4].innerText, font: "Courier New", size: 18 })]
+                            })] }),
+                            new TableCell({ children: [new Paragraph({
+                                children: [new TextRun({ text: cells[5].innerText, font: "Courier New", size: 18 })]
                             })] })
                         ]
                     }));
@@ -835,22 +862,89 @@
             });
         }
 
+        // ===== GENERATE HASH EXCEL =====
+        function generateHashExcel() {
+            const rows = [];
+            rows.push(['#', 'Filename', 'MD5', 'SHA-256', 'SHA-3-256']);
+
+            document.querySelectorAll("#hashTableBody tr").forEach(tr => {
+                if (tr.querySelector('input').checked) {
+                    const cells = tr.querySelectorAll('td');
+                    rows.push([
+                        cells[1].innerText,
+                        cells[2].innerText,
+                        cells[3].innerText,
+                        cells[4].innerText,
+                        cells[5].innerText
+                    ]);
+                }
+            });
+
+            if (rows.length === 1) {
+                alert("Please select files to include in report.");
+                return;
+            }
+
+            const html = `
+                <html>
+                    <head><meta charset="UTF-8"></head>
+                    <body>
+                        <table border="1">
+                            ${rows.map(row => `<tr>${row.map(cell => `<td>${escapeHtml(String(cell))}</td>`).join('')}</tr>`).join('')}
+                        </table>
+                    </body>
+                </html>
+            `;
+            const blob = new Blob([html], { type: 'application/vnd.ms-excel' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = "Hash_Report.xls";
+            a.click();
+        }
+
         // ===== DOWNLOAD CSV =====
         function downloadSelectedCSV() {
-            let csv = "#,Subject,From,To,Date,Originating IP,DKIM,SHA-256\n";
-            
+            let csv = "#,Filename,Subject,From,To,Date,Originating IP,DKIM,MD5,SHA-256,SHA-3-256\n";
+
             let counter = 1;
             const promises = [];
-            
+
             document.querySelectorAll("#hashTableBody tr").forEach(tr => {
-                if (tr.querySelector('input').checked && tr.fileData && tr.fileData.name.toLowerCase().endsWith('.eml')) {
+                if (tr.querySelector('input').checked && tr.fileData) {
                     const cells = tr.querySelectorAll('td');
-                    promises.push(
-                        readFile(tr.fileData).then(text => {
+                    const appendRow = (eml) => {
+                        const row = [
+                            counter++,
+                            tr.fileData.name,
+                            eml.subject,
+                            eml.from,
+                            eml.to,
+                            eml.date,
+                            eml.serverIP,
+                            eml.dkim,
+                            cells[3].innerText,
+                            cells[4].innerText,
+                            cells[5].innerText
+                        ];
+                        return `${row.map(csvEscape).join(',')}\n`;
+                    };
+
+                    if (tr.fileData.name.toLowerCase().endsWith('.eml')) {
+                        promises.push(readFile(tr.fileData).then(text => {
                             const eml = parseEml(text);
-                            return `${counter++},"${eml.subject}","${eml.from}","${eml.to}","${eml.date}","${eml.serverIP}","${eml.dkim}","${cells[4].innerText}"\n`;
-                        })
-                    );
+                            return appendRow(eml);
+                        }));
+                    }
+                    else {
+                        promises.push(Promise.resolve(appendRow({
+                            subject: '',
+                            from: '',
+                            to: '',
+                            date: '',
+                            serverIP: '',
+                            dkim: ''
+                        })));
+                    }
                 }
             });
 
@@ -859,7 +953,7 @@
                 const blob = new Blob([csv], { type: 'text/csv' });
                 const a = document.createElement('a');
                 a.href = URL.createObjectURL(blob);
-                a.download = "Email_Report.csv";
+                a.download = "Hash_Report.csv";
                 a.click();
             });
         }
@@ -892,6 +986,31 @@
                 };
                 reader.readAsArrayBuffer(file);
             });
+        }
+
+        async function calculateSHA3(file) {
+            return new Promise(resolve => {
+                const reader = new FileReader();
+                reader.onload = e => {
+                    const wordArray = CryptoJS.lib.WordArray.create(e.target.result);
+                    resolve(CryptoJS.SHA3(wordArray, { outputLength: 256 }).toString());
+                };
+                reader.readAsArrayBuffer(file);
+            });
+        }
+
+        function csvEscape(value) {
+            const text = String(value ?? '');
+            return `"${text.replace(/"/g, '""')}"`;
+        }
+
+        function escapeHtml(value) {
+            return value
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
         }
 
         function toggleAll(checkbox) {
